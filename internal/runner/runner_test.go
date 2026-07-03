@@ -88,6 +88,45 @@ func TestScanRunnerOutputFillsClaudeToolResultName(t *testing.T) {
 	}
 }
 
+func TestParseLimitEventsFromCodexJSON(t *testing.T) {
+	event, ok := parseLimitEvent([]byte(`{"type":"token_count","rate_limits":{"primary":{"used_percent":94,"resets_at":1777830669},"secondary":{"used_percent":15},"plan_type":"pro"}}`))
+	if !ok || event.Source != "codex" || event.Severity != "warning" || !strings.Contains(event.Message, "primary 94% used") {
+		t.Fatalf("bad codex limit event: ok=%v event=%+v", ok, event)
+	}
+}
+
+func TestParseLimitEventsFromPiJSON(t *testing.T) {
+	event, ok := parseLimitEvent([]byte(`{"type":"message","message":{"role":"assistant","provider":"openrouter","model":"gpt-5.1-codex","usage":{"totalTokens":0},"stopReason":"error","errorMessage":"429 Usage limit reached for 5 hour"}}`))
+	if !ok || event.Source != "pi" || event.Severity != "error" || !strings.Contains(event.Message, "429 Usage limit reached") {
+		t.Fatalf("bad pi limit event: ok=%v event=%+v", ok, event)
+	}
+}
+
+func TestParseLimitEventsFromClaudeJSON(t *testing.T) {
+	event, ok := parseLimitEvent([]byte(`{"type":"rate_limit_event","message":"Claude usage limit reached; resets at 5pm"}`))
+	if !ok || event.Source != "claude-code" || event.Severity != "warning" || !strings.Contains(event.Message, "usage limit") {
+		t.Fatalf("bad claude limit event: ok=%v event=%+v", ok, event)
+	}
+}
+
+func TestScanRunnerOutputEmitsDedupedLimitEvents(t *testing.T) {
+	input := strings.NewReader(`{"type":"token_count","rate_limits":{"primary":{"used_percent":94},"secondary":{"used_percent":15}}}
+{"type":"token_count","rate_limits":{"primary":{"used_percent":94},"secondary":{"used_percent":15}}}
+`)
+	var got []LimitEvent
+	var buf bytes.Buffer
+	err := scanRunnerOutput(context.Background(), input, &buf, nil, func(ctx context.Context, event LimitEvent) error {
+		got = append(got, event)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Source != "codex" {
+		t.Fatalf("bad limit events: %+v", got)
+	}
+}
+
 func TestParseToolEventsFromCodexJSON(t *testing.T) {
 	started, ok := parseToolEvent([]byte(`{"type":"item.started","item":{"type":"command_execution","id":"item_0","command":"/bin/zsh -lc pwd","status":"in_progress"}}`))
 	if !ok || started.ID != "item_0" || started.Name != "shell" || started.Status != ToolEventStarted || started.Input != "/bin/zsh -lc pwd" {
