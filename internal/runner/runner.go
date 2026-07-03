@@ -72,10 +72,12 @@ type LocalRunner struct{}
 
 func (LocalRunner) Run(ctx context.Context, scope config.Scope, input Input) (Output, error) {
 	args := buildArgs(scope, input.RunnerSessionID)
-	prompt := buildPrompt(scope, input)
+	prompt, handled := buildRunnerPrompt(scope, input)
+	if handled.UnsupportedMessage != "" {
+		return Output{Text: handled.UnsupportedMessage, RunnerSessionID: input.RunnerSessionID}, nil
+	}
 	if scope.Runner.Type == "pi" {
 		args = append(args, "--append-system-prompt", buildBridgeInstructions(scope, input))
-		prompt = buildUserPrompt(input)
 	}
 	cmd := exec.CommandContext(ctx, scope.Runner.Command, args...)
 	if scope.Runner.WorkingDir != "" {
@@ -192,8 +194,55 @@ func buildPiArgs(args []string, safety config.SafetyConfig, sessionID string) []
 	return args
 }
 
+type promptHandling struct {
+	UnsupportedMessage string
+}
+
+func buildRunnerPrompt(scope config.Scope, input Input) (string, promptHandling) {
+	if command, ok := nativeSlashCommand(input); ok {
+		switch scope.Runner.Type {
+		case "claude-code":
+			return command + "\n", promptHandling{}
+		case "pi":
+			return "", promptHandling{UnsupportedMessage: fmt.Sprintf("%s is not supported for Pi through the bridge's current `pi --print` runner path. Pi exposes native commands like compact through RPC mode, but this bridge scope is not using a persistent Pi RPC session yet.", commandName(command))}
+		default:
+			return "", promptHandling{UnsupportedMessage: fmt.Sprintf("%s is not supported for Codex through the bridge's current `codex exec` runner path. Codex exec treats slash commands as prompt text rather than native commands.", commandName(command))}
+		}
+	}
+	if scope.Runner.Type == "pi" {
+		return buildUserPrompt(input), promptHandling{}
+	}
+	return buildPrompt(scope, input), promptHandling{}
+}
+
 func buildPrompt(scope config.Scope, input Input) string {
 	return buildBridgeInstructions(scope, input) + "\n" + buildUserPrompt(input)
+}
+
+func nativeSlashCommand(input Input) (string, bool) {
+	if input.Event.Emoji != "" {
+		return "", false
+	}
+	content := strings.TrimSpace(input.Event.Message.Content)
+	if content == "" || !strings.HasPrefix(content, "/") || strings.ContainsAny(content, "\r\n") {
+		return "", false
+	}
+	name := commandName(content)
+	if len(name) < 2 {
+		return "", false
+	}
+	for _, r := range name[1:] {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			continue
+		}
+		return "", false
+	}
+	return content, true
+}
+
+func commandName(command string) string {
+	name, _, _ := strings.Cut(strings.TrimSpace(command), " ")
+	return name
 }
 
 func buildBridgeInstructions(scope config.Scope, input Input) string {
