@@ -1,5 +1,12 @@
 # Threads Agent Bridge
 
+> [!IMPORTANT]
+> This repository is archived. The bridge and its matching Threads CLI now live
+> together in
+> [`danielcorin/threads-agent-tools`](https://github.com/danielcorin/threads-agent-tools/tree/main/bridge).
+> Existing tags and release artifacts remain available here for historical
+> verification.
+
 [![CI](https://github.com/filaebot/threads-agent-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/filaebot/threads-agent-bridge/actions/workflows/ci.yml)
 [![Release](https://github.com/filaebot/threads-agent-bridge/actions/workflows/release.yml/badge.svg)](https://github.com/filaebot/threads-agent-bridge/actions/workflows/release.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/danielcorin/threads-agent-bridge.svg)](https://pkg.go.dev/github.com/danielcorin/threads-agent-bridge)
